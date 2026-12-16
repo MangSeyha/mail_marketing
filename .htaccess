@@ -7,8 +7,19 @@ Options -Indexes
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
-    # Never serve dotfiles (.env, .git, .htaccess ...) or project internals.
+    # Never serve dotfiles (.env, .git, .htaccess ...).
     RewriteRule (^|/)\.(?!well-known/) - [F,L]
+
+    # Images used to live at /storage/uploads/...; they are now in public/uploads. Old links
+    # (already-sent emails) are sent to the new address.
+    RewriteRule ^storage/uploads/(.+)$ /uploads/$1 [R=301,L]
+
+    # /storage/... is Laravel's PUBLIC upload URL (APP_URL/storage = public/storage link ->
+    # storage/app/public). Send it there; it can never reach the private storage/ folder
+    # (logs, sessions, cache), which stays blocked by the next rule.
+    RewriteRule ^storage/(.+)$ public/storage/$1 [L]
+
+    # Never serve project internals.
     RewriteRule ^(app|bootstrap|config|database|resources|routes|storage|tests|vendor)(/|$) - [F,L]
     RewriteRule ^(artisan|composer\.(json|lock)|phpunit\.xml|package(-lock)?\.json|.*\.(md|bat|sh|log|sql|zip|bak))$ - [F,L]
 

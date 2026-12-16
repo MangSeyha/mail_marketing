@@ -27,6 +27,8 @@ This guide is for Stellar, Stellar Plus or Stellar Business hosting. The example
    - `node_modules`
    - `tests`
    - `start.bat`
+   - `public/storage` (a Windows link: it breaks on Linux. Recreate it on the server with `storage:link`)
+   - `public/uploads` (your uploaded images live there on the server; never overwrite or delete it)
    - `storage/logs/*`
    - `storage/framework/sessions/*`
 
@@ -108,14 +110,29 @@ If the site still uses old settings, run `php artisan optimize:clear` and then `
    - `/storage/logs/laravel.log`
    - `/composer.json`
 3. In the builder, **upload an image again**. Do this in every draft that still uses an image from
-   `localhost`. The image URL must start with `https://marketing.teamitcambodia.com/storage/`.
+   `localhost`. The image URL must start with `https://<your-domain>/uploads/`.
 4. Campaign → **Send a test** to your own Gmail and Outlook. Check the images, fonts and buttons.
    Then click **Unsubscribe** in the test email (it unsubscribes only you).
 5. Open a signup form, subscribe a test address and confirm it. With double opt-in, the email
    link opens a page with a **"Yes, subscribe me"** button.
 6. Only after all of this, **Send now** to your list.
 
-## 7. Good to know
+## 7. Images (stored on this server in public/uploads)
+
+Builder images are saved to `public/uploads/YYYY/MM/<random>.<ext>` and served as
+`https://<your-domain>/uploads/...`, with no symlink needed. `public/uploads/.htaccess` blocks scripts there.
+The server `.env` needs `MARKETING_IMAGE_DISK=uploads`.
+
+Images uploaded before this change (in `storage/app/public/uploads`) are moved once with:
+```bash
+php artisan marketing:move-uploads --dry-run   # shows what would change, changes nothing
+php artisan marketing:move-uploads             # moves files + updates saved emails
+```
+Old `/storage/uploads/...` links in emails already sent redirect to `/uploads/...`.
+
+Permissions: `find public/uploads -type d -exec chmod 755 {} \;` and `find public/uploads -type f -exec chmod 644 {} \;`
+
+## 8. Good to know
 
 - **Bounces:** Namecheap has no bounce webhooks. Undeliverable emails come back to the
   `info@` inbox. Unsubscribe those contacts by hand, or move to Amazon SES or Brevo when the list grows.

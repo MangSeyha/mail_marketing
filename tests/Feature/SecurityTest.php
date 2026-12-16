@@ -167,6 +167,16 @@ class SecurityTest extends TestCase
         $this->assertSame('new@example.com', $user->fresh()->email);
     }
 
+    public function test_uploaded_images_are_world_readable_and_storage_route_is_off(): void
+    {
+        $this->assertSame(0644, config('filesystems.disks.public.permissions.file.public'));
+        $this->assertSame(0755, config('filesystems.disks.public.permissions.dir.public'));
+        $this->assertSame('public', config('filesystems.disks.public.visibility'));
+        $this->assertStringEndsWith('/storage', config('filesystems.disks.public.url'));
+        // Laravel's private-disk route would answer /storage/... with 403 and shadow public images.
+        $this->assertFalse(\Illuminate\Support\Facades\Route::has('storage.local'));
+    }
+
     public function test_login_is_limited_per_account_across_ips(): void
     {
         User::factory()->create(['email' => 'target@example.com', 'password' => 'right-password']);
