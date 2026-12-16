@@ -112,7 +112,8 @@ class EmailRenderer
         $bg = e($s['background']);
         $cbg = e($s['content_background']);
 
-        return <<<HTML
+        // Same line endings on every OS (Windows checkouts can turn the template into CRLF).
+        $html = <<<HTML
 <!DOCTYPE html>
 <html lang="en" xmlns="http://www.w3.org/1999/xhtml">
 <head>
@@ -159,6 +160,8 @@ class EmailRenderer
 </body>
 </html>
 HTML;
+
+        return str_replace("\r\n", "\n", $html);
     }
 
     /** Social networks: key => [label, brand colour]. */
