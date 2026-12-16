@@ -72,9 +72,25 @@
     t.textContent = msg; t.classList.add('show');
     clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove('show'); }, 2600);
   }
+  // Parses HTML in an inert document (nothing runs), then removes active content before it
+  // is put on the canvas. The server sanitizes again on save; this protects the editor itself.
+  var BANNED_TAGS = /^(script|iframe|frame|frameset|object|embed|applet|form|input|button|textarea|select|base|meta|link|svg|math|template|noscript|portal|style)$/i;
   function stripUnsafe(html) {
-    return String(html || '').replace(/<script[\s\S]*?<\/script>/gi, '').replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+    var doc = new DOMParser().parseFromString('<body>' + String(html || '') + '</body>', 'text/html');
+    Array.prototype.slice.call(doc.body.querySelectorAll('*')).forEach(function (el) {
+      if (BANNED_TAGS.test(el.tagName)) { el.remove(); return; }
+      Array.prototype.slice.call(el.attributes).forEach(function (a) {
+        var n = a.name.toLowerCase(), v = a.value.replace(/[\x00-\x20]+/g, '');
+        if (n.indexOf('on') === 0 || n === 'srcdoc' || n === 'formaction' || n === 'srcset') el.removeAttribute(a.name);
+        else if (/^(href|src|background|action|poster|xlink:href)$/.test(n) && /^(javascript|vbscript|data|file):/i.test(v) && !/^data:image\/(png|gif|jpe?g|webp);/i.test(v)) el.setAttribute(a.name, '#');
+        else if (n === 'style' && /expression\s*\(|javascript:|behavior\s*:|-moz-binding/i.test(a.value)) el.removeAttribute(a.name);
+      });
+    });
+    return doc.body.innerHTML;
   }
+  function num(v, def, min, max) { v = parseInt(v, 10); if (isNaN(v)) v = def; return Math.max(min, Math.min(max, v)); }
+  function color(v, def) { return /^#[0-9a-f]{3,8}$/i.test(String(v || '')) ? v : def; }
+  function alignOf(v) { return ['left', 'center', 'right'].indexOf(v) >= 0 ? v : 'left'; }
   function snapshot() {
     history.push(JSON.stringify(design));
     if (history.length > 40) history.shift();
@@ -97,29 +113,29 @@
     canvas.style.lineHeight = '1.6';
     document.getElementById('canvasWrap').style.background = s.background;
     var st = document.getElementById('canvasLinkStyle') || document.head.appendChild(h('style', { id: 'canvasLinkStyle' }));
-    st.textContent = '#canvas a{color:' + s.link_color + '}';
+    st.textContent = '#canvas a{color:' + color(s.link_color, '#4f46e5') + '}';
   }
 
   function blockInner(b) {
-    var align = 'text-align:' + (b.align || 'left') + ';';
+    var align = 'text-align:' + alignOf(b.align) + ';';
     switch (b.type) {
       case 'heading':
-        var size = { 1: 30, 2: 24, 3: 19 }[b.level || 2];
-        return '<div contenteditable="true" data-field="text" data-plain="1" style="' + align + 'font-size:' + size + 'px;font-weight:700;line-height:1.5;color:' + (b.color || design.settings.text_color) + '">' + esc(b.text).replace(/\n/g, '<br>') + '</div>';
+        var size = { 1: 30, 2: 24, 3: 19 }[b.level] || 24;
+        return '<div contenteditable="true" data-field="text" data-plain="1" style="' + align + 'font-size:' + size + 'px;font-weight:700;line-height:1.5;color:' + color(b.color, color(design.settings.text_color, '#111827')) + '">' + esc(b.text).replace(/\n/g, '<br>') + '</div>';
       case 'text':
-        return '<div contenteditable="true" data-field="html" style="' + align + '">' + b.html + '</div>';
+        return '<div contenteditable="true" data-field="html" style="' + align + '">' + stripUnsafe(b.html) + '</div>';
       case 'button':
-        return '<div style="' + align + '"><span style="display:inline-block;padding:13px 26px;font-weight:700;background:' + esc(b.background) + ';color:' + esc(b.color) + ';border-radius:' + (b.radius || 0) + 'px">' + esc(b.text) + '</span></div>';
+        return '<div style="' + align + '"><span style="display:inline-block;padding:13px 26px;font-weight:700;background:' + color(b.background, '#4f46e5') + ';color:' + color(b.color, '#ffffff') + ';border-radius:' + num(b.radius, 0, 0, 60) + 'px">' + esc(b.text) + '</span></div>';
       case 'image':
         if (!b.src) return '<div class="img-placeholder">🖼 Click to add an image</div>';
-        return '<div style="' + align + '"><img src="' + esc(b.src) + '" alt="' + esc(b.alt) + '" style="width:' + (b.width || 100) + '%;border-radius:' + (b.radius || 0) + 'px"></div>'
+        return '<div style="' + align + '"><img src="' + esc(b.src) + '" alt="' + esc(b.alt) + '" style="width:' + num(b.width, 100, 10, 100) + '%;border-radius:' + num(b.radius, 0, 0, 60) + 'px"></div>'
           + (isPrivateUrl(b.src) ? '<div class="alert alert-warn small" style="margin-top:6px">⚠ Recipients can\'t see this image (localhost URL). Click it for details.</div>' : '');
       case 'divider':
-        return '<div style="border-top:' + (b.thickness || 1) + 'px solid ' + esc(b.color || '#e5e7eb') + ';margin:6px 0"></div>';
+        return '<div style="border-top:' + num(b.thickness, 1, 1, 10) + 'px solid ' + color(b.color, '#e5e7eb') + ';margin:6px 0"></div>';
       case 'spacer':
-        return '<div style="height:' + (b.height || 24) + 'px;background:repeating-linear-gradient(45deg,transparent,transparent 6px,rgba(148,163,184,.12) 6px,rgba(148,163,184,.12) 12px)"></div>';
+        return '<div style="height:' + num(b.height, 24, 4, 200) + 'px;background:repeating-linear-gradient(45deg,transparent,transparent 6px,rgba(148,163,184,.12) 6px,rgba(148,163,184,.12) 12px)"></div>';
       case 'columns':
-        return '<div class="cols"><div contenteditable="true" data-field="left_html">' + (b.left_html || '') + '</div><div contenteditable="true" data-field="right_html">' + (b.right_html || '') + '</div></div>';
+        return '<div class="cols"><div contenteditable="true" data-field="left_html">' + stripUnsafe(b.left_html) + '</div><div contenteditable="true" data-field="right_html">' + stripUnsafe(b.right_html) + '</div></div>';
       case 'social':
         var links = Object.keys(SOCIAL).filter(function (k) { return b.links && b.links[k]; }).map(function (k) {
           if (/^https?:\/\/$/i.test(String(b.links[k]).trim())) return '';
@@ -274,7 +290,7 @@
   function rangeInput(b, key, min, max, suffix) {
     var wrap = h('div', { class: 'flex' });
     var r = h('input', { type: 'range', min: min, max: max, style: 'flex:1' }); r.value = b[key];
-    var out = h('span', { class: 'small muted', style: 'width:48px;text-align:right' }, (b[key]) + suffix);
+    var out = h('span', { class: 'small muted', style: 'width:48px;text-align:right' }, esc(b[key]) + suffix);
     r.addEventListener('focus', snapshot);
     r.addEventListener('input', function () { b[key] = parseInt(r.value, 10); out.textContent = r.value + suffix; rerenderBlock(b.id); markDirty(); });
     wrap.appendChild(r); wrap.appendChild(out);

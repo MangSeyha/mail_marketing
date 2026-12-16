@@ -327,19 +327,20 @@ class PlatformTest extends TestCase
         $this->assertStringContainsString('fonts.googleapis.com/css2?family=Kantumruy+Pro', $kantumruy);
         $this->assertStringContainsString("font-family:'Khmer UI', Arial, sans-serif !important", $kantumruy);
 
-        // Khmer OS fonts: kept as the first choice, Google Fonts look-alike loaded, Khmer UI for Outlook.
+        // Khmer OS fonts: first choice everywhere, Google Fonts look-alike loaded, and Outlook
+        // uses the Khmer OS font itself (installed on most Cambodian PCs) so it matches the design.
         foreach ([
-            'Khmer OS Siemreap, Siemreap, Khmer UI, Noto Sans Khmer, Arial, sans-serif' => ["'Khmer OS Siemreap', Siemreap, 'Khmer UI'", 'family=Siemreap&amp;display=swap'],
-            'Khmer OS Siemreap-Kh Auto, Khmer OS Siemreap, Siemreap, Khmer UI, Noto Sans Khmer, Arial, sans-serif' => ["'Khmer OS Siemreap-Kh Auto', 'Khmer OS Siemreap'", 'family=Siemreap&amp;display=swap'],
-            'Khmer OS Battambang, Battambang, Khmer UI, Noto Sans Khmer, Arial, sans-serif' => ["'Khmer OS Battambang', Battambang", 'family=Battambang:wght@400;700'],
-            'Khmer OS Battambang-Kh Auto, Khmer OS Battambang, Battambang, Khmer UI, Noto Sans Khmer, Arial, sans-serif' => ["'Khmer OS Battambang-Kh Auto', 'Khmer OS Battambang'", 'family=Battambang:wght@400;700'],
-            'Khmer OS Muol Light, Moul, Khmer UI, Noto Sans Khmer, Arial, sans-serif' => ["'Khmer OS Muol Light', Moul", 'family=Moul&amp;display=swap'],
-        ] as $stack => [$expectedStack, $expectedLink]) {
+            'Khmer OS Siemreap, Siemreap, Khmer UI, Noto Sans Khmer, Arial, sans-serif' => ["'Khmer OS Siemreap', Siemreap, 'Khmer UI'", 'family=Siemreap&amp;display=swap', 'Khmer OS Siemreap'],
+            'Khmer OS Siemreap-Kh Auto, Khmer OS Siemreap, Siemreap, Khmer UI, Noto Sans Khmer, Arial, sans-serif' => ["'Khmer OS Siemreap-Kh Auto', 'Khmer OS Siemreap'", 'family=Siemreap&amp;display=swap', 'Khmer OS Siemreap-Kh Auto'],
+            'Khmer OS Battambang, Battambang, Khmer UI, Noto Sans Khmer, Arial, sans-serif' => ["'Khmer OS Battambang', Battambang", 'family=Battambang:wght@400;700', 'Khmer OS Battambang'],
+            'Khmer OS Battambang-Kh Auto, Khmer OS Battambang, Battambang, Khmer UI, Noto Sans Khmer, Arial, sans-serif' => ["'Khmer OS Battambang-Kh Auto', 'Khmer OS Battambang'", 'family=Battambang:wght@400;700', 'Khmer OS Battambang-Kh Auto'],
+            'Khmer OS Muol Light, Moul, Khmer UI, Noto Sans Khmer, Arial, sans-serif' => ["'Khmer OS Muol Light', Moul", 'family=Moul&amp;display=swap', 'Khmer OS Muol Light'],
+        ] as $stack => [$expectedStack, $expectedLink, $outlook]) {
             $this->assertSame($stack, EmailRenderer::normalize(['settings' => ['font' => $stack]])['settings']['font'], 'font survives normalize');
             $out = EmailRenderer::render(['settings' => ['font' => $stack], 'blocks' => [['type' => 'text', 'html' => '<p>សួស្តី</p>']]]);
             $this->assertStringContainsString(e($expectedStack), $out, $stack);
             $this->assertStringContainsString($expectedLink, $out, $stack);
-            $this->assertStringContainsString("font-family:'Khmer UI', Arial, sans-serif !important", $out, $stack);
+            $this->assertStringContainsString("font-family:'{$outlook}', 'Khmer UI', Arial, sans-serif !important", $out, $stack);
         }
     }
 
@@ -399,7 +400,7 @@ class PlatformTest extends TestCase
 
         $other = Contact::create(['audience_id' => $audience->id, 'email' => 'bad@example.com', 'status' => 'subscribed', 'source' => 'import']);
         $this->postJson('/webhooks/generic/wrong', [])->assertForbidden();
-        $this->postJson('/webhooks/generic/test-secret', ['events' => [['type' => 'bounce', 'email' => 'bad@example.com']]])->assertOk();
+        $this->postJson('/webhooks/generic/test-secret-0123456789abcdef', ['events' => [['type' => 'bounce', 'email' => 'bad@example.com']]])->assertOk();
         $this->assertSame('cleaned', $other->fresh()->status);
     }
 
@@ -459,7 +460,11 @@ class PlatformTest extends TestCase
         $this->assertSame('pending', $contact->status);
         $this->assertCount(1, $this->sentMessages());
 
-        $this->get(route('public.confirm', $contact->confirm_token))->assertOk();
+        // Opening the link (as a link scanner would) must not confirm on its own.
+        $this->get(route('public.confirm', $contact->confirm_token))->assertOk()->assertSee('Yes, subscribe me');
+        $this->assertSame('pending', $contact->fresh()->status);
+
+        $this->post(route('public.confirm.store', $contact->confirm_token))->assertOk()->assertSee('Subscription confirmed');
         $this->assertSame('subscribed', $contact->fresh()->status);
     }
 

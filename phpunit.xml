@@ -28,7 +28,7 @@
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
-        <env name="MARKETING_WEBHOOK_SECRET" value="test-secret"/>
+        <env name="MARKETING_WEBHOOK_SECRET" value="test-secret-0123456789abcdef"/>
         <env name="MARKETING_SEND_RATE_PER_HOUR" value="0"/>
         <env name="MARKETING_SEND_RATE_PER_MINUTE" value="600"/>
     </php>

@@ -26,7 +26,8 @@ use Illuminate\Support\Facades\Route;
 */
 Route::get('/subscribe/{uuid}', [PublicController::class, 'form'])->name('public.form');
 Route::post('/subscribe/{uuid}', [PublicController::class, 'subscribe'])->middleware('throttle:public-forms')->name('public.subscribe');
-Route::get('/confirm/{token}', [PublicController::class, 'confirm'])->name('public.confirm');
+Route::get('/confirm/{token}', [PublicController::class, 'confirmForm'])->name('public.confirm');
+Route::post('/confirm/{token}', [PublicController::class, 'confirm'])->middleware('throttle:public-forms')->name('public.confirm.store');
 Route::get('/u/{uuid}', [PublicController::class, 'unsubscribeForm'])->name('public.unsubscribe');
 Route::post('/u/{uuid}', [PublicController::class, 'unsubscribe'])->name('public.unsubscribe.store');
 Route::get('/v/{uuid}', [PublicController::class, 'webview'])->name('public.webview');
@@ -100,11 +101,11 @@ Route::middleware('auth')->group(function () {
     Route::post('templates/{template}/duplicate', [TemplateController::class, 'duplicate'])->name('templates.duplicate');
 
     // Drag-and-drop email builder (shared by campaigns, templates, automation emails)
-    Route::post('builder/preview', [BuilderController::class, 'preview'])->name('builder.preview');
-    Route::post('builder/upload', [BuilderController::class, 'upload'])->name('builder.upload');
+    Route::post('builder/preview', [BuilderController::class, 'preview'])->middleware('throttle:60,1')->name('builder.preview');
+    Route::post('builder/upload', [BuilderController::class, 'upload'])->middleware('throttle:30,1')->name('builder.upload');
     Route::get('builder/{type}/{id}', [BuilderController::class, 'edit'])->whereIn('type', ['campaign', 'template', 'step'])->whereNumber('id')->name('builder.edit');
     Route::put('builder/{type}/{id}', [BuilderController::class, 'save'])->whereIn('type', ['campaign', 'template', 'step'])->whereNumber('id')->name('builder.save');
-    Route::post('builder/{type}/{id}/test', [BuilderController::class, 'test'])->whereIn('type', ['campaign', 'template', 'step'])->whereNumber('id')->name('builder.test');
+    Route::post('builder/{type}/{id}/test', [BuilderController::class, 'test'])->whereIn('type', ['campaign', 'template', 'step'])->whereNumber('id')->middleware('throttle:20,1')->name('builder.test');
     Route::post('builder/{type}/{id}/load-template', [BuilderController::class, 'loadTemplate'])->whereIn('type', ['campaign', 'template', 'step'])->whereNumber('id')->name('builder.load-template');
 
     // Automations (customer journeys)

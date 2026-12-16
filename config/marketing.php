@@ -32,6 +32,10 @@ return [
     // If false, /register only works while there are no users yet (first admin).
     'open_registration' => (bool) env('MARKETING_OPEN_REGISTRATION', false),
 
+    // In production the first admin is created with `php artisan marketing:create-admin`, not
+    // through /register (otherwise whoever finds a fresh install first becomes admin).
+    'first_user_web_signup' => (bool) env('MARKETING_FIRST_USER_WEB_SIGNUP', env('APP_ENV', 'production') !== 'production'),
+
     // Contacts per chunk when building recipient lists and importing CSV.
     'chunk_size' => 500,
 

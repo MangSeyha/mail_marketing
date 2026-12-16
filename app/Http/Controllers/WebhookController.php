@@ -20,7 +20,10 @@ class WebhookController extends Controller
     public function __invoke(Request $request, string $provider, string $secret)
     {
         $expected = (string) config('marketing.webhook_secret');
-        abort_if($expected === '' || ! hash_equals($expected, $secret), 403);
+        // A missing, short or still-default secret means webhooks are switched off: otherwise anyone
+        // who read the README could mark your contacts as bounced/complained.
+        $weak = strlen($expected) < 24 || str_starts_with($expected, 'change-me');
+        abort_if($weak || ! hash_equals($expected, $secret), 403);
 
         $payload = json_decode($request->getContent(), true) ?? $request->all();
 

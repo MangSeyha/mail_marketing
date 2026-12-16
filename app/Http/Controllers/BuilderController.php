@@ -90,7 +90,9 @@ class BuilderController extends Controller
 
         $result = $composer->preview((string) $request->input('subject', ''), $html, $audience);
 
-        return response($result['html'])->header('Content-Type', 'text/html; charset=UTF-8');
+        return response($result['html'])
+            ->header('Content-Type', 'text/html; charset=UTF-8')
+            ->header('Content-Security-Policy', \App\Http\Middleware\SecurityHeaders::EMAIL_CSP);
     }
 
     public function test(Request $request, string $type, int $id, TestEmailSender $tester)

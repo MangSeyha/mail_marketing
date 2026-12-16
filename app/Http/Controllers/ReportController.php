@@ -148,7 +148,7 @@ class ReportController extends Controller
 
             Message::with('contact')->where('campaign_id', $campaign->id)->chunkById(1000, function ($messages) use ($out) {
                 foreach ($messages as $m) {
-                    fputcsv($out, [
+                    \App\Services\CsvSafe::put($out, [
                         $m->email, $m->contact?->first_name, $m->contact?->last_name, $m->status,
                         $m->sent_at?->toDateTimeString(), $m->opens_count, $m->opened_at?->toDateTimeString(),
                         $m->clicks_count, $m->clicked_at?->toDateTimeString(),
