@@ -15,7 +15,7 @@ class AuthController extends Controller
 {
     public function showLogin()
     {
-        if (User::count() === 0) {
+        if (User::count() === 0 && config('marketing.first_user_web_signup')) {
             return redirect()->route('register');
         }
 
@@ -30,15 +30,20 @@ class AuthController extends Controller
         ]);
 
         $key = Str::lower($request->input('email')).'|'.$request->ip();
+        // Second limit per account across all IPs, against slow distributed password guessing.
+        $accountKey = 'login-account:'.Str::lower($request->input('email'));
 
-        if (RateLimiter::tooManyAttempts($key, 5)) {
-            throw ValidationException::withMessages([
-                'email' => 'Too many login attempts. Try again in '.RateLimiter::availableIn($key).' seconds.',
-            ]);
+        foreach ([[$key, 5], [$accountKey, 20]] as [$k, $max]) {
+            if (RateLimiter::tooManyAttempts($k, $max)) {
+                throw ValidationException::withMessages([
+                    'email' => 'Too many login attempts. Try again in '.RateLimiter::availableIn($k).' seconds.',
+                ]);
+            }
         }
 
         if (! Auth::attempt($credentials, $request->boolean('remember'))) {
             RateLimiter::hit($key);
+            RateLimiter::hit($accountKey, 900);
 
             throw ValidationException::withMessages([
                 'email' => 'These credentials do not match our records.',
@@ -46,6 +51,7 @@ class AuthController extends Controller
         }
 
         RateLimiter::clear($key);
+        RateLimiter::clear($accountKey);
         $request->session()->regenerate();
 
         return redirect()->intended(route('dashboard'));
@@ -87,6 +93,10 @@ class AuthController extends Controller
 
     private function registrationAllowed(): bool
     {
-        return User::count() === 0 || config('marketing.open_registration');
+        if (User::count() === 0) {
+            return (bool) config('marketing.first_user_web_signup');
+        }
+
+        return (bool) config('marketing.open_registration');
     }
 }

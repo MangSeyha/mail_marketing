@@ -22,12 +22,16 @@ class AccountController extends Controller
     {
         $user = $request->user();
 
+        // Changing the login email or password needs the current password, so a left-open
+        // session can't be used to take over the account.
+        $emailChanged = strtolower(trim((string) $request->input('email'))) !== strtolower($user->email);
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:190', Rule::unique('users')->ignore($user->id)],
-            'current_password' => ['nullable', 'required_with:password', 'current_password'],
+            'current_password' => [$emailChanged ? 'required' : 'nullable', 'required_with:password', 'current_password'],
             'password' => ['nullable', 'confirmed', Password::min(8)],
-        ]);
+        ], ['current_password.required' => 'Enter your current password to change your email.']);
 
         $user->name = $data['name'];
         $user->email = $data['email'];

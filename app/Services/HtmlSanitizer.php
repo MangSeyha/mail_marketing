@@ -97,15 +97,64 @@ class HtmlSanitizer
         return (bool) preg_match('~^(https?://|mailto:|tel:|\{\{\s*[a-z_]+\s*\}\}|#)~i', trim($url));
     }
 
-    /** Removes executable content from a raw HTML block, keeping layout markup. */
+    /**
+     * Removes executable content from a raw HTML ("Code") block, keeping layout markup and
+     * inline styles. Parsed as HTML (not regex), so tricks like <img/onerror=...>, unquoted
+     * attributes or entity-encoded "jav&#x61;script:" URLs are caught too.
+     */
     public static function stripDangerous(?string $html): string
     {
         $html = (string) $html;
-        $html = preg_replace('~<(script|iframe|object|embed|form)\b[^>]*>.*?</\1>~is', '', $html);
-        $html = preg_replace('~<(script|iframe|object|embed|form)\b[^>]*/?>~is', '', $html);
-        $html = preg_replace('~\son[a-z]+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)~i', '', $html);
-        $html = preg_replace('~(href|src)\s*=\s*(["\'])\s*javascript:[^"\']*\2~i', '$1="#"', $html);
+        if (trim($html) === '') {
+            return '';
+        }
 
-        return $html;
+        $doc = new DOMDocument('1.0', 'UTF-8');
+        libxml_use_internal_errors(true);
+        $doc->loadHTML('<?xml encoding="UTF-8"><div id="__root">'.$html.'</div>', LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+        libxml_clear_errors();
+
+        $root = $doc->getElementById('__root');
+        if (! $root) {
+            return '';
+        }
+
+        $xpath = new \DOMXPath($doc);
+        $banned = ['script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'form', 'input', 'button', 'textarea', 'select', 'base', 'meta', 'link', 'svg', 'math', 'template', 'noscript', 'portal'];
+        foreach (iterator_to_array($xpath->query('.//*', $root)) as $el) {
+            if (in_array(strtolower($el->nodeName), $banned, true)) {
+                $el->parentNode?->removeChild($el);
+            }
+        }
+
+        foreach (iterator_to_array($xpath->query('.//@*', $root)) as $attr) {
+            $el = $attr->ownerElement;
+            $name = strtolower($attr->nodeName);
+            $value = (string) $attr->nodeValue; // entities already decoded by the parser
+
+            if (str_starts_with($name, 'on') || in_array($name, ['srcdoc', 'formaction', 'xlink:href', 'srcset'], true)) {
+                $el->removeAttribute($attr->nodeName);
+
+                continue;
+            }
+
+            if (in_array($name, ['href', 'src', 'background', 'action', 'poster', 'data', 'lowsrc', 'dynsrc'], true)) {
+                $compact = preg_replace('/[\x00-\x20]+/', '', $value); // browsers ignore tabs/newlines in schemes
+                if (preg_match('~^(javascript|vbscript|data|file):~i', $compact) && ! preg_match('~^data:image/(png|gif|jpe?g|webp);~i', $compact)) {
+                    $el->setAttribute($attr->nodeName, '#');
+                }
+            }
+
+            if ($name === 'style' && preg_match('~expression\s*\(|javascript:|behavior\s*:|-moz-binding~i', $value)) {
+                $el->removeAttribute($attr->nodeName);
+            }
+        }
+
+        $out = '';
+        foreach ($root->childNodes as $child) {
+            $out .= $doc->saveHTML($child);
+        }
+
+        return $out;
     }
 }

@@ -184,7 +184,7 @@ class ContactController extends Controller
 
             $query->chunkById(1000, function ($contacts) use ($out, $fieldKeys) {
                 foreach ($contacts as $c) {
-                    fputcsv($out, array_merge([
+                    \App\Services\CsvSafe::put($out, array_merge([
                         $c->email, $c->first_name, $c->last_name, $c->phone, $c->status,
                         $c->tags->pluck('name')->implode(', '), $c->source,
                         optional($c->subscribed_at)->toDateTimeString(), $c->created_at->toDateTimeString(),

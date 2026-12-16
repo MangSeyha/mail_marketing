@@ -143,6 +143,10 @@ Hard bounces mark contacts as **cleaned**, complaints **unsubscribe** them. Neit
 
 ## 4. Production deployment
 
+> **Namecheap / cPanel:** follow the step-by-step guide in [DEPLOY-NAMECHEAP.md](DEPLOY-NAMECHEAP.md) and start from `.env.production.example`.
+> On the server, `php artisan marketing:check-production` checks the settings without printing secrets, and
+> `php artisan marketing:create-admin you@example.com` creates the first admin (web registration is closed in production).
+
 1. Point the web server's document root at `public/` (Nginx or Apache; `.htaccess` included). Use **HTTPS**.
 2. `.env`: `APP_ENV=production`, `APP_DEBUG=false`, correct `APP_URL` (it's used in every tracking and unsubscribe link).
 3. Deploy:

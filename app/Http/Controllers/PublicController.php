@@ -78,6 +78,19 @@ class PublicController extends Controller
         return view('public.thanks', compact('audience', 'pending'));
     }
 
+    /**
+     * Shows a confirm button instead of confirming on GET: email security scanners
+     * (Outlook Safe Links, antivirus) open every link and would confirm addresses nobody owns.
+     */
+    public function confirmForm(string $token)
+    {
+        $contact = Contact::with('audience')->where('confirm_token', $token)->firstOrFail();
+
+        return response()
+            ->view('public.confirm', ['contact' => $contact, 'audience' => $contact->audience, 'token' => $token])
+            ->header('X-Robots-Tag', 'noindex');
+    }
+
     public function confirm(string $token)
     {
         $contact = Contact::with('audience')->where('confirm_token', $token)->firstOrFail();
@@ -126,6 +139,7 @@ class PublicController extends Controller
 
         return response($composer->webview($message))
             ->header('Content-Type', 'text/html; charset=UTF-8')
-            ->header('X-Robots-Tag', 'noindex');
+            ->header('X-Robots-Tag', 'noindex')
+            ->header('Content-Security-Policy', \App\Http\Middleware\SecurityHeaders::EMAIL_CSP);
     }
 }

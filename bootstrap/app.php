@@ -19,6 +19,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'webhooks/*',
         ]);
 
+        $middleware->web(append: [\App\Http\Middleware\SecurityHeaders::class]);
+
         $middleware->redirectGuestsTo('/login');
         $middleware->redirectUsersTo('/dashboard');
     })

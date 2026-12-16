@@ -12,6 +12,7 @@
             <div class="form-group"><label>Email</label><input type="email" name="email" value="{{ old('email', $user->email) }}" required></div>
             <hr>
             <h3>Change password</h3>
+            <p class="help">Current password is also required when you change your email.</p>
             <div class="form-group"><label>Current password</label><input type="password" name="current_password" autocomplete="current-password"></div>
             <div class="form-row">
                 <div class="form-group"><label>New password</label><input type="password" name="password" autocomplete="new-password"></div>

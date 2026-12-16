@@ -39,7 +39,10 @@ class EmailRenderer
     public static function normalize(mixed $design): array
     {
         $design = is_array($design) ? $design : [];
-        $settings = array_merge(static::defaultSettings(), array_intersect_key((array) ($design['settings'] ?? []), static::defaultSettings()));
+        $settings = array_merge(static::defaultSettings(), array_filter(
+            array_intersect_key((array) ($design['settings'] ?? []), static::defaultSettings()),
+            fn ($v) => is_scalar($v)
+        ));
         foreach (['background', 'content_background', 'text_color', 'link_color'] as $c) {
             $settings[$c] = static::color($settings[$c], static::defaultSettings()[$c]);
         }
@@ -48,21 +51,41 @@ class EmailRenderer
 
         $blocks = [];
         foreach ((array) ($design['blocks'] ?? []) as $block) {
-            if (! is_array($block) || ! in_array($block['type'] ?? null, self::BLOCK_TYPES, true)) {
-                continue;
+            if (is_array($block) && in_array($block['type'] ?? null, self::BLOCK_TYPES, true)) {
+                $blocks[] = static::normalizeBlock($block);
             }
-            $block['id'] = preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($block['id'] ?? uniqid('b')));
-            foreach (['html', 'left_html', 'right_html'] as $key) {
-                if (isset($block[$key])) {
-                    $block[$key] = $block['type'] === 'html'
-                        ? HtmlSanitizer::stripDangerous($block[$key])
-                        : HtmlSanitizer::clean($block[$key]);
-                }
-            }
-            $blocks[] = $block;
         }
 
         return ['settings' => $settings, 'blocks' => $blocks];
+    }
+
+    /**
+     * Keep only the fields a block type uses, each coerced to its type (colours to #hex,
+     * numbers to ints in range, alignment to left/center/right, HTML sanitized). The design
+     * is echoed back into the builder page, so nothing unexpected may survive here.
+     */
+    protected static function normalizeBlock(array $b): array
+    {
+        $str = fn (string $k, int $max = 2000) => is_scalar($b[$k] ?? null) ? mb_substr((string) $b[$k], 0, $max) : '';
+        $int = fn (string $k, int $min, int $max, int $default) => is_numeric($b[$k] ?? null) ? max($min, min($max, (int) $b[$k])) : $default;
+        $align = fn (string $default) => in_array($b['align'] ?? null, ['left', 'center', 'right'], true) ? $b['align'] : $default;
+        $hex = fn (string $k, string $default) => static::color(is_scalar($b[$k] ?? null) ? (string) $b[$k] : '', $default);
+
+        $type = $b['type'];
+        $out = ['id' => preg_replace('/[^A-Za-z0-9_-]/', '', $str('id', 40)) ?: uniqid('b'), 'type' => $type];
+
+        return $out + match ($type) {
+            'heading' => ['text' => $str('text', 500), 'level' => $int('level', 1, 3, 2), 'align' => $align('left'), 'color' => $hex('color', '')],
+            'text' => ['html' => HtmlSanitizer::clean($str('html', 100000)), 'align' => $align('left')],
+            'button' => ['text' => $str('text', 200), 'url' => $str('url', 2000), 'background' => $hex('background', '#1d4ed8'), 'color' => $hex('color', '#ffffff'), 'align' => $align('left'), 'radius' => $int('radius', 0, 40, 6)],
+            'image' => ['src' => $str('src', 2000), 'alt' => $str('alt', 300), 'url' => $str('url', 2000), 'width' => $int('width', 10, 100, 100), 'align' => $align('center'), 'radius' => $int('radius', 0, 40, 0)],
+            'divider' => ['color' => $hex('color', '#e5e7eb'), 'thickness' => $int('thickness', 1, 10, 1)],
+            'spacer' => ['height' => $int('height', 4, 200, 24)],
+            'columns' => ['left_html' => HtmlSanitizer::clean($str('left_html', 100000)), 'right_html' => HtmlSanitizer::clean($str('right_html', 100000))],
+            'social' => ['align' => $align('center'), 'links' => collect(array_keys(self::SOCIAL))
+                ->mapWithKeys(fn ($k) => [$k => is_scalar($b['links'][$k] ?? null) ? mb_substr((string) $b['links'][$k], 0, 500) : ''])->all()],
+            'html' => ['html' => HtmlSanitizer::stripDangerous($str('html', 200000))],
+        };
     }
 
     public static function render(array $design, ?string $previewText = null): string
@@ -313,7 +336,8 @@ HTML;
 
     /**
      * Outlook for Windows only tries the FIRST font of a stack; if it isn't installed it drops to
-     * its default (DaunPenh for Khmer text). So for Outlook use the first font Windows ships with.
+     * its default (DaunPenh for Khmer text). So for Outlook use the first desktop-installed font
+     * of the stack (a Windows font or a Khmer OS font), never a web-only font.
      */
     public static function outlookFont(string $font): string
     {
@@ -321,8 +345,12 @@ HTML;
 
         foreach (explode(',', $font) as $f) {
             $f = trim(str_replace(['"', "'"], '', $f));
-            if (in_array(strtolower($f), $windows, true)) {
-                return static::fontStack($f.', Arial, sans-serif');
+            $name = strtolower($f);
+            // Windows fonts, plus the Khmer OS family that most Cambodian PCs have installed
+            // (chosen on purpose so Outlook matches the design; PCs without it get DaunPenh).
+            // Web-only fonts (Kantumruy Pro, Siemreap, Noto Sans Khmer...) are skipped.
+            if (in_array($name, $windows, true) || str_starts_with($name, 'khmer os')) {
+                return static::fontStack(implode(', ', array_unique([$f, 'Khmer UI', 'Arial', 'sans-serif'])));
             }
         }
 

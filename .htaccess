@@ -1,0 +1,21 @@
+# Safety net: only matters if the WHOLE project folder is web-accessible
+# (e.g. uploaded straight into public_html). The right setup is a document root
+# pointing at the "public" folder - see DEPLOY-NAMECHEAP.md.
+
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Never serve dotfiles (.env, .git, .htaccess ...) or project internals.
+    RewriteRule (^|/)\.(?!well-known/) - [F,L]
+    RewriteRule ^(app|bootstrap|config|database|resources|routes|storage|tests|vendor)(/|$) - [F,L]
+    RewriteRule ^(artisan|composer\.(json|lock)|phpunit\.xml|package(-lock)?\.json|.*\.(md|bat|sh|log|sql|zip|bak))$ - [F,L]
+
+    # Everything else goes through public/.
+    RewriteRule ^(?!public/)(.*)$ public/$1 [L]
+</IfModule>
+
+<FilesMatch "^\.(?!well-known$)">
+    Require all denied
+</FilesMatch>
