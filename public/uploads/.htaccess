@@ -1,0 +1,24 @@
+# Builder images (public/uploads/YYYY/MM/...). Serve image files only - never run code here.
+Options -Indexes -ExecCGI
+
+# Block anything that could run as code or render as a page / script in the browser.
+<FilesMatch "(?i)\.(php\d?|phtml|pht|phar|inc|pl|py|cgi|fcgi|sh|bash|asp|aspx|jsp|shtml?|html?|xhtml|svgz?|js|mjs|htaccess|htpasswd|ini|user\.ini)$">
+    Require all denied
+</FilesMatch>
+# Also block double extensions such as photo.php.jpg being handed to PHP.
+<FilesMatch "(?i)\.(php\d?|phtml|phar)\.">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+    Header set Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
+</IfModule>
+
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType image/jpeg "access plus 1 year"
+    ExpiresByType image/png "access plus 1 year"
+    ExpiresByType image/gif "access plus 1 year"
+    ExpiresByType image/webp "access plus 1 year"
+</IfModule>

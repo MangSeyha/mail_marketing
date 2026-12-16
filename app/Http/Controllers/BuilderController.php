@@ -130,12 +130,30 @@ class BuilderController extends Controller
 
     public function upload(Request $request)
     {
-        $request->validate(['image' => ['required', 'image', 'mimes:jpg,jpeg,png,gif,webp', 'max:5120']]);
+        // "mimes"/"mimetypes" read the file's real content type (finfo), not the name the browser
+        // sent. SVG is not allowed (it can carry scripts). Max 5 MB.
+        $request->validate(['image' => [
+            'required', 'file', 'image', 'max:5120',
+            'extensions:jpg,jpeg,png,gif,webp',              // the file name
+            'mimes:jpg,jpeg,png,gif,webp',                   // the real content
+            'mimetypes:image/jpeg,image/png,image/gif,image/webp',
+        ]]);
 
-        $disk = (string) config('marketing.image_disk', 'public');
+        $file = $request->file('image');
+        // The file must really decode as an image (rejects scripts with an image header bolted on
+        // that are not valid pictures).
+        $info = @getimagesize($file->getRealPath());
+        if (! $info || ! in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_GIF, IMAGETYPE_WEBP], true)) {
+            return response()->json(['message' => 'This file is not a valid JPG, PNG, GIF or WebP image.', 'errors' => ['image' => ['Invalid image.']]], 422);
+        }
+
+        $disk = (string) config('marketing.image_disk', 'uploads');
+        // The "uploads" disk is already public/uploads; other disks get an uploads/ folder.
+        $folder = ($disk === 'uploads' ? '' : 'uploads/').now()->format('Y/m');
 
         try {
-            $path = $request->file('image')->store('uploads/'.now()->format('Y/m'), $disk);
+            // Random name; the extension comes from the real content type, never the client's name.
+            $path = $file->store($folder, $disk);
             if (! $path) {
                 throw new \RuntimeException('the storage did not accept the file');
             }

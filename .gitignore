@@ -15,3 +15,5 @@ auth.json
 npm-debug.log
 /.idea
 /.vscode
+/public/uploads/*
+!/public/uploads/.htaccess

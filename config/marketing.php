@@ -18,10 +18,10 @@ return [
     // Shared hosting without Supervisor: let the scheduler (one cron line) run the queue worker.
     'queue_via_scheduler' => (bool) env('MARKETING_QUEUE_VIA_SCHEDULER', false),
 
-    // Where builder image uploads go. Recipients must be able to load them, so on a local PC
-    // use "email_ftp" (your website, see config/filesystems.php) or "s3". "public" works once
-    // the app itself runs on a public domain (APP_URL) with `php artisan storage:link`.
-    'image_disk' => env('MARKETING_IMAGE_DISK', 'public'),
+    // Where builder image uploads go. "uploads" = public/uploads on this server (APP_URL/uploads/...,
+    // no symlink needed). Recipients must be able to load the images, so APP_URL must be public.
+    // Other options: "email_ftp" (your website over FTPS) or "s3".
+    'image_disk' => env('MARKETING_IMAGE_DISK', 'uploads'),
 
     // Queue that campaign/automation emails are pushed to.
     'mail_queue' => env('MARKETING_MAIL_QUEUE', 'mail'),
