@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\User;
 use App\Services\PublicUrl;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
@@ -50,6 +51,36 @@ class CheckProduction extends Command
             $this->check(config('mail.mailers.smtp.scheme') === 'smtps' || (int) config('mail.mailers.smtp.port') === 587, 'SMTP uses encryption', 'Use MAIL_SCHEME=smtps with port 465');
         }
         $this->check(config('queue.default') !== 'sync', 'Queue is not sync ('.config('queue.default').')', 'QUEUE_CONNECTION=sync makes Send now block the browser', warnOnly: true);
+
+        $mailConnection = (string) config('marketing.mail_connection');
+        $retryAfter = (int) config("queue.connections.{$mailConnection}.retry_after", 0);
+        $this->check(
+            $mailConnection === 'sync' || ($retryAfter > 60 && $retryAfter <= 600),
+            "Mail queue connection \"{$mailConnection}\" retries a dead send after {$retryAfter} s",
+            "Mail queue connection \"{$mailConnection}\" has retry_after={$retryAfter} s - use the \"mail\" connection (MAIL_QUEUE_RETRY_AFTER=120)",
+            warnOnly: true,
+        );
+
+        // The scheduler heartbeat (routes/console.php) records its last runs.
+        $runs = (array) Cache::get('scheduler:runs', []);
+        if (count($runs) >= 3) {
+            $gaps = [];
+            for ($i = 1; $i < count($runs); $i++) {
+                $gaps[] = $runs[$i] - $runs[$i - 1];
+            }
+            sort($gaps);
+            $typical = $gaps[intdiv(count($gaps), 2)];
+            $last = time() - (int) end($runs);
+            $this->check(
+                $typical <= 90 && $last <= 180,
+                'Cron runs schedule:run every minute',
+                $last > 180
+                    ? 'The scheduler last ran '.intdiv($last, 60).' min ago - is the cron job still set up?'
+                    : 'Cron runs schedule:run about every '.max(1, (int) round($typical / 60)).' min - set it to every minute (* * * * *): emails, scheduled campaigns and automations run only when it fires',
+            );
+        } else {
+            $this->check(false, '', 'The scheduler has not run (enough) yet - add the cron job "* * * * * cd '.base_path().' && php artisan schedule:run", then check again in 3 minutes', warnOnly: true);
+        }
 
         try {
             DB::connection()->getPdo();

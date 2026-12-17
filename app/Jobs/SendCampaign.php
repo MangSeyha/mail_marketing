@@ -4,7 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Campaign;
 use App\Models\Message;
-use App\Services\MailThrottle;
+use App\Services\MailQueue;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -68,19 +68,14 @@ class SendCampaign implements ShouldQueue, ShouldBeUnique
             return;
         }
 
-        // 2) Queue one job per recipient. Under an hourly limit the jobs are spaced out
-        //    (e.g. 45/hour = one every 80 s); the global rate limiter in SendMessage still applies.
-        $spacing = MailThrottle::secondsBetween();
+        // 2) Queue one job per recipient on the mail connection. Under an hourly limit the jobs are
+        //    spaced out (e.g. 45/hour = one every 80 s); the global rate limiter in SendMessage still applies.
         $i = 0;
         Message::where('campaign_id', $campaign->id)
             ->where('status', 'queued')
             ->select('id')
-            ->chunkById($chunk, function ($messages) use ($spacing, &$i) {
-                foreach ($messages as $message) {
-                    SendMessage::dispatch($message->id)
-                        ->onQueue(config('marketing.mail_queue'))
-                        ->delay($spacing ? now()->addSeconds($i++ * $spacing) : null);
-                }
+            ->chunkById($chunk, function ($messages) use (&$i) {
+                $i += MailQueue::dispatch($messages->pluck('id'), $i);
             });
     }
 }

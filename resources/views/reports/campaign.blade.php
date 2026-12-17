@@ -21,13 +21,51 @@
     </div>
 </div>
 
+@php($open = $stats['queued'] + $stats['sending'])
+@php($finished = $stats['total'] - $open)
 @if ($campaign->status === 'sending')
-    @php($done = $stats['total'] ? round(($stats['total'] - $stats['queued']) / $stats['total'] * 100) : 0)
+    @php($done = $stats['total'] ? round($finished / $stats['total'] * 100) : 0)
     <div class="card mb"><div class="card-body">
-        <div class="flex between mb-sm"><strong>Sending… {{ number_format($stats['total'] - $stats['queued']) }} of {{ number_format(max($stats['total'], $campaign->recipients_count)) }}</strong><span class="muted small">Refreshes every 10 seconds</span></div>
+        <div class="flex between mb-sm"><strong>Sending… {{ number_format($finished) }} of {{ number_format(max($stats['total'], $campaign->recipients_count)) }} done</strong><span class="muted small">Refreshes every 30 seconds</span></div>
         <div class="progress"><span style="width:{{ $done }}%"></span></div>
     </div></div>
-    <meta http-equiv="refresh" content="10">
+    <meta http-equiv="refresh" content="30">
+@endif
+
+@if (in_array($campaign->status, ['sending', 'sent', 'cancelled'], true))
+<div class="card mb">
+    <div class="card-header"><h2>Delivery</h2><span class="muted small">Speed limit: {{ $delivery['throttle'] }}</span></div>
+    <div class="card-body">
+        <div class="grid grid-4">
+            <div class="stat"><div class="label">Queued</div><div class="value">{{ number_format($stats['queued']) }}</div><div class="sub">waiting their turn</div></div>
+            <div class="stat"><div class="label">Sending now</div><div class="value">{{ number_format($stats['sending']) }}</div><div class="sub">with a worker</div></div>
+            <div class="stat"><div class="label">Sent</div><div class="value">{{ number_format($stats['sent']) }}</div><div class="sub">{{ number_format($stats['bounced']) }} bounced later</div></div>
+            <div class="stat"><div class="label">Failed</div><div class="value">{{ number_format($stats['failed']) }}</div><div class="sub"><a href="{{ route('reports.campaign.recipients', [$campaign, 'filter' => 'failed']) }}">see why</a></div></div>
+        </div>
+
+        @if ($delivery['paused_for'])
+            <div class="alert alert-warn small mt-sm">
+                ⏸ Sending is <strong>paused for {{ (int) ceil($delivery['paused_for'] / 60) }} more minute(s)</strong> because the mail server asked us to slow down. Nothing is lost: queued emails continue automatically.
+                @if ($delivery['pause_reason'])<div class="muted">Mail server said: “{{ $delivery['pause_reason'] }}”</div>@endif
+            </div>
+        @endif
+
+        @if ($campaign->status === 'sending' && $open)
+            <p class="small muted mt-sm">
+                About {{ $delivery['eta_minutes'] >= 120 ? round($delivery['eta_minutes'] / 60, 1).' hours' : $delivery['eta_minutes'].' minutes' }} left for {{ number_format($open) }} email(s) at the current speed limit.
+            </p>
+        @endif
+
+        @if ($delivery['retry'] && $delivery['retry']['total'] > 0)
+            <form method="POST" action="{{ route('campaigns.retry', $campaign) }}" class="mt-sm"
+                  data-confirm="Queue {{ $delivery['retry']['total'] }} email(s) again? Unsubscribed contacts are never retried.">
+                @csrf
+                <button class="btn btn-secondary">↻ Retry failed / unsent ({{ number_format($delivery['retry']['total']) }})</button>
+                <span class="small muted">{{ $delivery['retry']['failed'] }} failed · {{ $delivery['retry']['stuck'] }} stuck sending · {{ $delivery['retry']['orphans'] }} queued without a job</span>
+            </form>
+        @endif
+    </div>
+</div>
 @endif
 
 <div class="grid grid-4 mb">
