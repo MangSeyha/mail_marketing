@@ -248,12 +248,60 @@ class SendingReliabilityTest extends TestCase
         MailThrottle::resume();
     }
 
-    public function test_check_production_warns_when_cron_runs_every_five_minutes(): void
+    private function fakeCronRuns(int $every, int $lastAgo = 10): void
     {
-        $t = time();
-        Cache::put('scheduler:runs', [$t - 1200, $t - 900, $t - 600, $t - 300, $t - 10], 3600);
+        $t = time() - $lastAgo;
+        Cache::put('scheduler:runs', [$t - 4 * $every, $t - 3 * $every, $t - 2 * $every, $t - $every, $t], 3600);
+    }
+
+    public function test_check_production_fails_when_five_minute_cron_has_a_short_worker(): void
+    {
+        config(['marketing.queue_via_scheduler' => true, 'marketing.scheduler_worker_seconds' => 50]);
+        $this->fakeCronRuns(300);
 
         $this->artisan('marketing:check-production')
-            ->expectsOutputToContain('about every 5 min - set it to every minute');
+            ->expectsOutputToContain('FAIL Cron runs schedule:run about every 5 min but the email worker stops after 50 s, so sending is idle most of the time - set MARKETING_SCHEDULER_WORKER_SECONDS=270');
+    }
+
+    public function test_check_production_accepts_five_minute_cron_with_long_worker(): void
+    {
+        config(['marketing.queue_via_scheduler' => true, 'marketing.scheduler_worker_seconds' => 270]);
+        $this->fakeCronRuns(300);
+
+        $this->artisan('marketing:check-production')
+            ->expectsOutputToContain('PASS Cron runs schedule:run about every 5 min and the email worker keeps running 270 s');
+    }
+
+    public function test_check_production_accepts_five_minute_cron_with_supervisor_workers(): void
+    {
+        config(['marketing.queue_via_scheduler' => false, 'marketing.scheduler_worker_seconds' => 50]);
+        $this->fakeCronRuns(300);
+
+        $this->artisan('marketing:check-production')
+            ->expectsOutputToContain('PASS Cron runs schedule:run about every 5 min (queue workers run on their own');
+    }
+
+    public function test_check_production_cron_every_minute_and_stopped_cron(): void
+    {
+        $this->fakeCronRuns(60);
+        $this->artisan('marketing:check-production')
+            ->expectsOutputToContain('PASS Cron runs schedule:run every minute');
+
+        config(['marketing.queue_via_scheduler' => true, 'marketing.scheduler_worker_seconds' => 270]);
+        $this->fakeCronRuns(300, lastAgo: 1200);
+        $this->artisan('marketing:check-production')
+            ->expectsOutputToContain('The scheduler last ran 20 min ago');
+    }
+
+    public function test_scheduler_lock_outlives_a_long_worker(): void
+    {
+        config(['marketing.queue_via_scheduler' => true, 'marketing.scheduler_worker_seconds' => 600]);
+        require base_path('routes/console.php');
+
+        $event = collect(app(\Illuminate\Console\Scheduling\Schedule::class)->events())
+            ->first(fn ($e) => str_contains($e->command ?? '', '--max-time=600 --sleep=3'));
+
+        $this->assertNotNull($event);
+        $this->assertSame(12, $event->expiresAt);
     }
 }

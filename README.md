@@ -186,7 +186,7 @@ Hard bounces mark contacts as **cleaned**, complaints **unsubscribe** them. Neit
    ```
    More workers = faster sends; the global rate limit (`MARKETING_SEND_RATE_PER_HOUR` / `_PER_MINUTE`) still applies. Run `php artisan queue:restart` after each deploy.
 
-   **Shared hosting without Supervisor (cPanel):** set `MARKETING_QUEUE_VIA_SCHEDULER=true` in `.env`. The single cron line from step 4 then also starts two short-lived queue workers every minute (mail and default; each runs about 50 s, overlapping runs are prevented). **The cron must run every minute** - every 5 minutes cuts sending to a fraction. `php artisan marketing:check-production` warns when it doesn't. In cPanel → **Cron Jobs**, "Once Per Minute", use the full PHP path, e.g.:
+   **Shared hosting without Supervisor (cPanel):** set `MARKETING_QUEUE_VIA_SCHEDULER=true` in `.env`. The single cron line from step 4 then also starts two queue workers each time it runs (mail and default; overlapping runs are prevented). Each keeps running for `MARKETING_SCHEDULER_WORKER_SECONDS`: **50** (default) for a cron every minute, **270** if your host allows every 5 minutes at most (Namecheap shared). A 5-minute cron with 50 s cuts sending to a fraction; `php artisan marketing:check-production` fails on that and shows the value to set. In cPanel → **Cron Jobs** ("Once Per Minute", or "Once Per Five Minutes" if that is the minimum), use the full PHP path, e.g.:
    ```
    /usr/local/bin/php /home/USER/teamitcambodia_marketing/artisan schedule:run >> /dev/null 2>&1
    ```
