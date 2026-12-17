@@ -61,26 +61,7 @@ class CheckProduction extends Command
             warnOnly: true,
         );
 
-        // The scheduler heartbeat (routes/console.php) records its last runs.
-        $runs = (array) Cache::get('scheduler:runs', []);
-        if (count($runs) >= 3) {
-            $gaps = [];
-            for ($i = 1; $i < count($runs); $i++) {
-                $gaps[] = $runs[$i] - $runs[$i - 1];
-            }
-            sort($gaps);
-            $typical = $gaps[intdiv(count($gaps), 2)];
-            $last = time() - (int) end($runs);
-            $this->check(
-                $typical <= 90 && $last <= 180,
-                'Cron runs schedule:run every minute',
-                $last > 180
-                    ? 'The scheduler last ran '.intdiv($last, 60).' min ago - is the cron job still set up?'
-                    : 'Cron runs schedule:run about every '.max(1, (int) round($typical / 60)).' min - set it to every minute (* * * * *): emails, scheduled campaigns and automations run only when it fires',
-            );
-        } else {
-            $this->check(false, '', 'The scheduler has not run (enough) yet - add the cron job "* * * * * cd '.base_path().' && php artisan schedule:run", then check again in 3 minutes', warnOnly: true);
-        }
+        $this->checkCron();
 
         try {
             DB::connection()->getPdo();
@@ -115,6 +96,58 @@ class CheckProduction extends Command
         $this->info('All required checks passed.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * The scheduler heartbeat (routes/console.php) records the last runs of schedule:run.
+     * Every minute is best. Some shared hosts (Namecheap) allow every 5 minutes at most: that is
+     * fine too, as long as the email worker the cron starts keeps running for most of the gap
+     * (MARKETING_SCHEDULER_WORKER_SECONDS), so sending is not idle between runs.
+     */
+    private function checkCron(): void
+    {
+        $runs = (array) Cache::get('scheduler:runs', []);
+        if (count($runs) < 3) {
+            $this->check(false, '', 'The scheduler has not run (enough) yet - add the cron job "cd '.base_path().' && php artisan schedule:run" (every minute, or every 5 minutes if your host allows no less), then check again in 15 minutes', warnOnly: true);
+
+            return;
+        }
+
+        $gaps = [];
+        for ($i = 1; $i < count($runs); $i++) {
+            $gaps[] = $runs[$i] - $runs[$i - 1];
+        }
+        sort($gaps);
+        $typical = $gaps[intdiv(count($gaps), 2)];
+        $minutes = max(1, (int) round($typical / 60));
+        $last = time() - (int) end($runs);
+
+        if ($last > max(180, $typical + 120)) {
+            $this->check(false, '', 'The scheduler last ran '.intdiv($last, 60).' min ago - is the cron job still set up?');
+
+            return;
+        }
+
+        if ($typical <= 90) {
+            $this->check(true, 'Cron runs schedule:run every minute', '');
+
+            return;
+        }
+
+        $late = "scheduled campaigns and automations can start up to {$minutes} min late";
+        if (! config('marketing.queue_via_scheduler')) {
+            $this->check(true, "Cron runs schedule:run about every {$minutes} min (queue workers run on their own; {$late})", '');
+
+            return;
+        }
+
+        $seconds = (int) config('marketing.scheduler_worker_seconds');
+        $suggested = max(50, (int) floor(($typical - 30) / 10) * 10);
+        $this->check(
+            $seconds >= 0.8 * $typical,
+            "Cron runs schedule:run about every {$minutes} min and the email worker keeps running {$seconds} s of each run ({$late})",
+            "Cron runs schedule:run about every {$minutes} min but the email worker stops after {$seconds} s, so sending is idle most of the time - set MARKETING_SCHEDULER_WORKER_SECONDS={$suggested} in .env and run php artisan optimize (or set the cron to every minute if your host allows it)",
+        );
     }
 
     private function check(bool $ok, string $pass, string $fail, bool $warnOnly = false): void

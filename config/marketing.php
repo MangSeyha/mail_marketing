@@ -39,7 +39,7 @@ return [
     // "sending" it is re-queued instead of failed, so a slow backlog never drops recipients.
     'message_expiry_days' => max(1, (int) env('MARKETING_MESSAGE_EXPIRY_DAYS', 7)),
     // MARKETING_QUEUE_VIA_SCHEDULER: how long each worker started by the cron job keeps running.
-    // Keep it below the cron interval (cron every minute -> 50).
+    // Keep it a little below the cron interval: cron every minute -> 50, every 5 minutes -> 270.
     'scheduler_worker_seconds' => max(20, (int) env('MARKETING_SCHEDULER_WORKER_SECONDS', 50)),
 
     // Shared secret appended to webhook URLs (bounces / complaints).

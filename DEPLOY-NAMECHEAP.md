@@ -78,23 +78,36 @@ This guide is for Stellar, Stellar Plus or Stellar Business hosting. The example
 
 ## 4. Cron job (sending, scheduled campaigns, automations)
 
-Go to cPanel → **Cron Jobs** and add one job set to **Once Per Minute** (`* * * * *`). It must
-run **every minute**, not every 5 minutes:
+Go to cPanel → **Cron Jobs** and add **one** job. Namecheap shared hosting says "not more often
+than every 5 minutes", so pick **Once Per Five Minutes** (`*/5 * * * *`). If your plan allows
+**Once Per Minute** (`* * * * *`), use that instead.
 
 ```
 cd /home/cpuser/teamitcambodia_marketing && php artisan schedule:run >> /dev/null 2>&1
 ```
 
-With `MARKETING_QUEUE_VIA_SCHEDULER=true`, each run also starts two short workers, for about 50 seconds each:
+With `MARKETING_QUEUE_VIA_SCHEDULER=true`, each run also starts two workers:
 - one for **emails**, on the `mail` queue connection;
 - one for **imports** and for building campaign recipient lists.
 
-The cron runs every 5 minutes instead of every minute? Then:
-- workers run only 50 seconds out of every 300;
-- at most about 12 emails/hour go out, instead of your limit;
-- scheduled campaigns and automations start up to 5 minutes late.
+`MARKETING_SCHEDULER_WORKER_SECONDS` in `.env` sets how long each worker keeps running. Match it
+to the cron:
 
-`php artisan marketing:check-production` warns when the cron runs less often than every minute.
+| Cron runs | Set in `.env` | Result |
+|---|---|---|
+| every 5 minutes | `MARKETING_SCHEDULER_WORKER_SECONDS=270` | the email worker runs 270 s of every 300 s, so sending is almost non-stop |
+| every minute | `MARKETING_SCHEDULER_WORKER_SECONDS=50` (the default) | sending is non-stop |
+
+A cron every 5 minutes with the default 50 s is the trap: the worker runs only 50 s of every 300 s
+and only about 12 emails/hour go out. Run `php artisan optimize` after changing `.env`.
+
+With a 5-minute cron, scheduled campaigns and automations can start up to 5 minutes late.
+
+`php artisan marketing:check-production` checks this. Wait about 15 minutes after setting up
+the cron (it needs 3 runs). It shows:
+- **PASS** when the cron runs every minute, or every 5 minutes with the worker set to 270;
+- **FAIL** with the value to set when the worker is too short for the cron;
+- **FAIL** when the cron has stopped running.
 
 The scheduler also runs `messages:recover-stuck` every 5 minutes. It catches three cases:
 - **Stuck in "sending":** an email left in "sending" by a worker that was stopped mid-send is put back in the queue.
