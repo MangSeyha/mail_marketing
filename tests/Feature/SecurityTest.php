@@ -177,6 +177,19 @@ class SecurityTest extends TestCase
         $this->assertFalse(\Illuminate\Support\Facades\Route::has('storage.local'));
     }
 
+    public function test_check_production_fails_on_local_env_and_debug_mode(): void
+    {
+        // The values the live server had: APP_ENV=local, APP_DEBUG=true, LOG_LEVEL=debug.
+        $this->app['env'] = 'local';
+        config(['app.debug' => true, 'logging.default' => 'single', 'logging.channels.single.level' => 'debug']);
+
+        $this->artisan('marketing:check-production')
+            ->expectsOutputToContain('APP_ENV=local (set APP_ENV=production)')
+            ->expectsOutputToContain('APP_DEBUG=true shows code')
+            ->expectsOutputToContain('LOG_LEVEL=debug')
+            ->assertFailed();
+    }
+
     public function test_login_is_limited_per_account_across_ips(): void
     {
         User::factory()->create(['email' => 'target@example.com', 'password' => 'right-password']);
