@@ -23,8 +23,24 @@ return [
     // Other options: "email_ftp" (your website over FTPS) or "s3".
     'image_disk' => env('MARKETING_IMAGE_DISK', 'uploads'),
 
-    // Queue that campaign/automation emails are pushed to.
+    // Queue that campaign/automation emails are pushed to, and the queue connection it lives on.
+    // "mail" (config/queue.php) has a short retry_after, so an email whose worker was killed is
+    // retried after ~2 minutes instead of waiting for the long CSV-import timeout of "database".
     'mail_queue' => env('MARKETING_MAIL_QUEUE', 'mail'),
+    'mail_connection' => env('MARKETING_MAIL_CONNECTION', 'mail'),
+
+    // A message still "sending" this long after a worker claimed it was left behind by a killed
+    // worker: it is put back in the queue (messages:recover-stuck, every 5 minutes).
+    'stale_sending_minutes' => max(2, (int) env('MARKETING_STALE_SENDING_MINUTES', 10)),
+    // After this many interrupted sends the message is marked failed (the email may already
+    // have gone out each time, so it is not retried forever).
+    'max_interrupted_sends' => max(1, (int) env('MARKETING_MAX_INTERRUPTED_SENDS', 3)),
+    // A queued email gives up this many days after it was due. While its campaign is still
+    // "sending" it is re-queued instead of failed, so a slow backlog never drops recipients.
+    'message_expiry_days' => max(1, (int) env('MARKETING_MESSAGE_EXPIRY_DAYS', 7)),
+    // MARKETING_QUEUE_VIA_SCHEDULER: how long each worker started by the cron job keeps running.
+    // Keep it below the cron interval (cron every minute -> 50).
+    'scheduler_worker_seconds' => max(20, (int) env('MARKETING_SCHEDULER_WORKER_SECONDS', 50)),
 
     // Shared secret appended to webhook URLs (bounces / complaints).
     'webhook_secret' => env('MARKETING_WEBHOOK_SECRET'),

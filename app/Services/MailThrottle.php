@@ -18,6 +18,8 @@ class MailThrottle
 {
     private const PAUSE_KEY = 'outgoing-mail:paused-until';
 
+    private const REASON_KEY = 'outgoing-mail:paused-reason';
+
     /** Emails per hour (MARKETING_SEND_RATE_PER_HOUR), or null when the per-minute limit applies. */
     public static function perHour(): ?int
     {
@@ -67,6 +69,7 @@ class MailThrottle
     {
         $seconds = max(60, (int) config('marketing.provider_pause_minutes', 15) * 60);
         Cache::put(self::PAUSE_KEY, time() + $seconds, $seconds);
+        Cache::put(self::REASON_KEY, Str::limit($reason, 300), $seconds);
 
         Log::warning('Email sending paused for '.intdiv($seconds, 60).' min; queued emails will be retried.', [
             'reason' => Str::limit($reason, 300),
@@ -75,9 +78,16 @@ class MailThrottle
         return $seconds;
     }
 
+    /** The mail server's message that caused the current pause, if any. */
+    public static function pauseReason(): ?string
+    {
+        return static::pausedFor() ? Cache::get(self::REASON_KEY) : null;
+    }
+
     public static function resume(): void
     {
         Cache::forget(self::PAUSE_KEY);
+        Cache::forget(self::REASON_KEY);
     }
 
     /**

@@ -93,6 +93,7 @@ Route::middleware('auth')->group(function () {
     Route::post('campaigns/{campaign}/schedule', [CampaignController::class, 'schedule'])->name('campaigns.schedule');
     Route::post('campaigns/{campaign}/unschedule', [CampaignController::class, 'unschedule'])->name('campaigns.unschedule');
     Route::post('campaigns/{campaign}/cancel', [CampaignController::class, 'cancel'])->name('campaigns.cancel');
+    Route::post('campaigns/{campaign}/retry', [CampaignController::class, 'retry'])->middleware('throttle:10,1')->name('campaigns.retry');
     Route::post('campaigns/{campaign}/duplicate', [CampaignController::class, 'duplicate'])->name('campaigns.duplicate');
     Route::get('campaigns/{campaign}/recipients-count', [CampaignController::class, 'recipientsCount'])->name('campaigns.recipients-count');
 

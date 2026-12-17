@@ -7,6 +7,8 @@ use App\Models\AutomationRun;
 use App\Models\Campaign;
 use App\Models\EmailEvent;
 use App\Models\Message;
+use App\Services\MailThrottle;
+use App\Services\SendingRecovery;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -105,9 +107,21 @@ class ReportController extends Controller
             ->take(15)
             ->get();
 
+        // Sending progress: speed limit, provider pause and what "Retry failed / unsent" would re-queue.
+        $open = $stats['queued'] + $stats['sending'];
+        $perHour = MailThrottle::perHour() ?? max(1, (int) config('marketing.send_rate_per_minute')) * 60;
+        $delivery = [
+            'throttle' => MailThrottle::describe(),
+            'paused_for' => MailThrottle::pausedFor(),
+            'pause_reason' => MailThrottle::pauseReason(),
+            'eta_minutes' => $open ? (int) ceil($open / $perHour * 60) : 0,
+            'retry' => in_array($campaign->status, ['sending', 'sent'], true) ? SendingRecovery::retryableCounts($campaign) : null,
+        ];
+
         return view('reports.campaign', [
             'campaign' => $campaign,
             'stats' => $stats,
+            'delivery' => $delivery,
             'timeline' => array_values($buckets),
             'hourly' => $hourly,
             'links' => $links,

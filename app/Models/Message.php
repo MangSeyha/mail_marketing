@@ -17,12 +17,39 @@ class Message extends Model
     {
         return [
             'sent_at' => 'datetime',
+            'claimed_at' => 'datetime',
+            'interrupted_count' => 'integer',
             'opened_at' => 'datetime',
             'clicked_at' => 'datetime',
             'bounced_at' => 'datetime',
             'complained_at' => 'datetime',
             'unsubscribed_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Messages left in "sending" by a worker that stopped mid-send (killed, timed out, server
+     * restart). Rows from before claimed_at existed fall back to updated_at.
+     */
+    public function scopeStuckSending(Builder $query): Builder
+    {
+        $cutoff = now()->subMinutes((int) config('marketing.stale_sending_minutes', 10));
+
+        return $query->where('status', 'sending')->where(fn ($q) => $q
+            ->where('claimed_at', '<', $cutoff)
+            ->orWhere(fn ($q) => $q->whereNull('claimed_at')->where('updated_at', '<', $cutoff)));
+    }
+
+    /** After this many interruptions an email is not retried automatically (it may have gone out). */
+    public static function interruptedTooOften(int $interruptions): bool
+    {
+        return $interruptions >= (int) config('marketing.max_interrupted_sends', 3);
+    }
+
+    public static function interruptedError(int $interruptions): string
+    {
+        return "Sending was interrupted {$interruptions} times (the worker stopped mid-send). Not retried automatically, "
+            .'because the email may already have been delivered. Use "Retry failed" to send it anyway.';
     }
 
     protected static function booted(): void
@@ -110,6 +137,7 @@ class Message extends Model
         $row = (clone $query)->toBase()->selectRaw("
             COUNT(*) as total,
             SUM(CASE WHEN status = 'queued' THEN 1 ELSE 0 END) as queued,
+            SUM(CASE WHEN status = 'sending' THEN 1 ELSE 0 END) as sending,
             SUM(CASE WHEN status IN ('sent','bounced') THEN 1 ELSE 0 END) as sent,
             SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) as delivered,
             SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) as failed,

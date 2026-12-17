@@ -78,14 +78,30 @@ This guide is for Stellar, Stellar Plus or Stellar Business hosting. The example
 
 ## 4. Cron job (sending, scheduled campaigns, automations)
 
-Go to cPanel → **Cron Jobs** and add one job that runs **Once Per Minute** (`* * * * *`):
+Go to cPanel → **Cron Jobs** and add one job set to **Once Per Minute** (`* * * * *`). It must
+run **every minute**, not every 5 minutes:
 
 ```
 cd /home/cpuser/teamitcambodia_marketing && php artisan schedule:run >> /dev/null 2>&1
 ```
 
-With `MARKETING_QUEUE_VIA_SCHEDULER=true`, this one cron job also processes the email queue,
-for up to 50 seconds each minute.
+With `MARKETING_QUEUE_VIA_SCHEDULER=true`, each run also starts two short workers, for about 50 seconds each:
+- one for **emails**, on the `mail` queue connection;
+- one for **imports** and for building campaign recipient lists.
+
+The cron runs every 5 minutes instead of every minute? Then:
+- workers run only 50 seconds out of every 300;
+- at most about 12 emails/hour go out, instead of your limit;
+- scheduled campaigns and automations start up to 5 minutes late.
+
+`php artisan marketing:check-production` warns when the cron runs less often than every minute.
+
+The scheduler also runs `messages:recover-stuck` every 5 minutes. It catches three cases:
+- **Stuck in "sending":** an email left in "sending" by a worker that was stopped mid-send is put back in the queue.
+- **Queued but no job:** a queued email whose queue job disappeared is queued again.
+- **Finished but still "sending":** a campaign with every email done is marked "sent".
+
+Run it by hand with `--dry-run` to see what it would do.
 
 - If Terminal said `php -v` was not 8.2+, use the full path instead. It is usually
   `/usr/local/bin/php` or `/opt/alt/php82/usr/bin/php`.
@@ -135,12 +151,108 @@ Permissions: `find public/uploads -type d -exec chmod 755 {} \;` and `find publi
 ## 8. Good to know
 
 - **Bounces:** Namecheap has no bounce webhooks. Undeliverable emails come back to the
-  `info@` inbox. Unsubscribe those contacts by hand, or move to Amazon SES or Brevo when the list grows.
-- **Sending limit:** Stellar allows 50 emails/hour and Stellar Plus 200/hour. Set
-  `MARKETING_SEND_RATE_PER_HOUR` a little below your plan's limit.
+  `info@` inbox. Unsubscribe those contacts by hand, or use an email provider (section 9).
+- **Sending limit:** Namecheap caps the **whole domain** at 50 emails/hour. That includes mail you send
+  from Outlook or webmail. Over the limit, the log shows
+  `550 Domain ... has exceeded the max emails per hour (50/50)`.
+  - The app then pauses and retries later, so nothing is lost. Keep `MARKETING_SEND_RATE_PER_HOUR` at 40–45.
+  - For campaigns, use an email provider (section 9).
+- **Failed / unsent emails:** on the campaign's report page, the **Delivery** panel shows queued,
+  sending, sent and failed counts, plus the speed limit and any pause. **Retry failed / unsent**
+  queues those emails again; unsubscribed contacts are never retried. The same from Terminal:
+  `php artisan campaigns:retry <campaign id> --dry-run`.
 - **Double opt-in:** turn it on for public signup forms (Audience → settings). This keeps fake and
   mistyped addresses off your list and protects your sending reputation.
 - **DMARC:** once SPF and DKIM pass for a few weeks, change the DMARC record from `p=none`
   to `p=quarantine`.
 - **Backups:** cPanel → **Backup** → download a database backup every week.
 - **Logs:** `storage/logs/laravel-YYYY-MM-DD.log` (kept for 14 days).
+
+## 9. Sending campaigns through an email provider (recommended)
+
+Namecheap shared hosting is fine for a few test emails. For campaigns it has three problems:
+- a domain-wide 50/hour cap;
+- no bounce reports;
+- a shared server reputation.
+
+A dedicated email provider sends much faster and tells the app about bounces and spam
+complaints. The app talks to all of these over SMTP, so no code change is needed. Check each
+provider's current prices and free-plan limits on its website before you choose.
+
+| Provider | `MAIL_HOST` | Port | `MAIL_USERNAME` / `MAIL_PASSWORD` | Bounce webhook in this app |
+|---|---|---|---|---|
+| Amazon SES | `email-smtp.ap-southeast-1.amazonaws.com` (your region) | 587 | SES **SMTP credentials** (not your AWS access keys) | `ses` (via an SNS topic) |
+| Brevo | `smtp-relay.brevo.com` | 587 | SMTP login and SMTP key (Brevo → SMTP & API) | none: bounces go to the From inbox |
+| SendGrid | `smtp.sendgrid.net` | 587 | `apikey` and your API key | `sendgrid` |
+| Mailgun | `smtp.mailgun.org` (EU: `smtp.eu.mailgun.org`) | 587 | the domain's SMTP credentials | `mailgun` |
+| Postmark | `smtp.postmarkapp.com` | 587 | Server API token (both fields) | `postmark` |
+
+Provider notes:
+- **Amazon SES:** new accounts start in a "sandbox" that only sends to verified addresses.
+  Request production access first.
+- **Postmark:** only send campaigns through its **Broadcast** stream. Its default stream is for
+  transactional mail only.
+
+### .env on the server
+Keep the password in single quotes if it contains `$` or `#`.
+
+```
+MAIL_MAILER=smtp
+MAIL_SCHEME=smtp
+MAIL_HOST=smtp-relay.brevo.com
+MAIL_PORT=587
+MAIL_USERNAME=your-login
+MAIL_PASSWORD='your-smtp-key'
+MAIL_FROM_ADDRESS="info@teamitcambodia.com"
+MAIL_FROM_NAME="teamitcambodia"
+MAIL_TIMEOUT=30
+
+# Providers limit per second/minute rather than per hour:
+MARKETING_SEND_RATE_PER_HOUR=0
+MARKETING_SEND_RATE_PER_MINUTE=60
+```
+
+- `MAIL_SCHEME=smtp` with port 587 upgrades the connection with STARTTLS.
+- If your plan has a **daily** cap (for example 300/day), spread it over the day with
+  `MARKETING_SEND_RATE_PER_HOUR` = daily cap ÷ 24, rounded down (12 for 300/day).
+- Then run `php artisan optimize`, send yourself a test from a campaign, and run `php artisan marketing:check-production`.
+
+### Bounce and complaint webhooks
+In the provider's dashboard, add this webhook URL:
+
+```
+https://mailmk.teamitcambodia.com/webhooks/<provider>/<MARKETING_WEBHOOK_SECRET>
+```
+
+- **`<provider>`** is `ses`, `sendgrid`, `mailgun` or `postmark`.
+- **The secret** is the long random value from `.env`. Webhooks are refused while it is empty
+  or still the default value.
+- **Amazon SES:** create an SNS topic for bounces and complaints and add an HTTPS
+  subscription with this URL. The app confirms the subscription by itself.
+
+### DNS records (SPF, DKIM, DMARC)
+Add these where the DNS for `teamitcambodia.com` is managed: cPanel → **Zone Editor**, or
+Namecheap → Domain List → **Advanced DNS**. Leave the **MX** records alone, so replies keep
+arriving in the `info@` mailbox.
+
+1. **Verify the domain at the provider.** It shows you the exact records to add:
+   - Amazon SES: 3 CNAMEs `xxxx._domainkey`
+   - SendGrid: CNAMEs
+   - Mailgun and Brevo: TXT and/or CNAME records
+
+   Add them exactly as shown, then click "Verify" at the provider. DNS can take up to a few hours.
+2. **SPF:** keep **only one** TXT record that starts with `v=spf1`. Edit the existing one and add
+   the provider's `include:` before `~all`. Keep what is already there, because Namecheap still sends
+   your normal mailbox mail. For example:
+   ```
+   v=spf1 +a +mx include:spf.web-hosting.com include:sendgrid.net ~all
+   ```
+   The includes are `include:amazonses.com` (SES), `include:sendgrid.net`, `include:mailgun.org`,
+   and the value Brevo shows in its dashboard. Postmark needs no SPF include.
+3. **DMARC:** a TXT record named `_dmarc`:
+   ```
+   v=DMARC1; p=none; rua=mailto:info@teamitcambodia.com
+   ```
+   After 2–4 weeks with SPF/DKIM passing, change `p=none` to `p=quarantine`.
+4. **Check:** send a test campaign email to Gmail and open the message → ⋮ → **Show original**.
+   SPF, DKIM and DMARC must all say **PASS**.

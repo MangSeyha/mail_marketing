@@ -11,6 +11,7 @@ use App\Models\Tag;
 use App\Models\Template;
 use App\Services\EmailRenderer;
 use App\Services\PublicUrl;
+use App\Services\SendingRecovery;
 use App\Services\TestEmailSender;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -257,6 +258,22 @@ class CampaignController extends Controller
         }
 
         return back();
+    }
+
+    /** "Retry failed / unsent": puts failed, stuck and job-less emails back on the queue. */
+    public function retry(Campaign $campaign)
+    {
+        if (! in_array($campaign->status, ['sending', 'sent'], true)) {
+            return back()->withErrors(['retry' => 'Only a campaign that is sending or was sent can be retried.']);
+        }
+
+        $c = SendingRecovery::retryCampaign($campaign);
+        if ($c['total'] === 0) {
+            return back()->with('status', 'Nothing to retry: no failed or unsent emails (unsubscribed contacts are never retried).');
+        }
+
+        return back()->with('status', "{$c['total']} email(s) queued again ({$c['failed']} failed, {$c['stuck']} stuck, {$c['orphans']} without a job). "
+            .'They go out at the normal sending speed.');
     }
 
     public function duplicate(Campaign $campaign)

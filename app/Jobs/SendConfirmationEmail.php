@@ -20,8 +20,13 @@ class SendConfirmationEmail implements ShouldQueue
 
     public int $maxExceptions = 3;
 
+    /** A hung SMTP connection can't block the worker (see SendMessage::$timeout). */
+    public int $timeout = 60;
+
     public function __construct(public int $contactId)
     {
+        $this->onConnection(config('marketing.mail_connection'));
+        $this->onQueue(config('marketing.mail_queue'));
     }
 
     /** Same global send rate and provider pause as campaign emails (they share the mailbox limit). */

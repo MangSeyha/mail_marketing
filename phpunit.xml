@@ -27,6 +27,7 @@
         <env name="DB_DATABASE" value=":memory:"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
+        <env name="MARKETING_MAIL_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="MARKETING_WEBHOOK_SECRET" value="test-secret-0123456789abcdef"/>
         <env name="MARKETING_SEND_RATE_PER_HOUR" value="0"/>

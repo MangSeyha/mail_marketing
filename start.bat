@@ -34,9 +34,10 @@ if errorlevel 1 (
     echo  [2/4] Web server is already running on port 8000.
 )
 
-rem ---- 3) Queue worker: imports, campaign emails, automations ----
-echo  [3/4] Starting queue worker (imports + sending emails)...
-start "2. Queue worker - keep open while sending" cmd /k ""%PHP%" artisan queue:work --queue=mail,default --tries=3"
+rem ---- 3) Queue workers: emails (mail connection) + imports / campaign building (default) ----
+echo  [3/4] Starting queue workers (sending emails + imports)...
+start "2a. Mail worker - keep open while sending" cmd /k ""%PHP%" artisan queue:work mail --queue=mail --timeout=90 --tries=3"
+start "2b. Import worker - keep open while importing" cmd /k ""%PHP%" artisan queue:work database --queue=default --tries=3"
 
 rem ---- 4) Scheduler: scheduled campaigns, automation wait steps ----
 echo  [4/4] Starting scheduler...

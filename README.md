@@ -39,10 +39,12 @@ php artisan storage:link            # needed for builder image uploads
 php artisan serve                   # http://localhost:8000
 ```
 
-In a second terminal, run the queue worker (sends emails, imports CSVs, runs automations):
+In two more terminals, run the queue workers: one sends emails (its own `mail` connection, so a
+dead send is retried after 2 minutes), the other imports CSVs and builds campaign recipient lists:
 
 ```bash
-php artisan queue:work --queue=mail,default
+php artisan queue:work mail --queue=mail --timeout=90
+php artisan queue:work database --queue=default
 ```
 
 And the scheduler (scheduled campaigns + automation wait steps):
@@ -162,9 +164,19 @@ Hard bounces mark contacts as **cleaned**, complaints **unsubscribe** them. Neit
    ```
 5. **Queue workers** via Supervisor, e.g. `/etc/supervisor/conf.d/tic-marketing.conf`:
    ```ini
-   [program:tic-marketing-worker]
-   command=php /var/www/teamitcambodia_marketing/artisan queue:work --queue=mail,default --sleep=1 --tries=3 --max-time=3600
-   numprocs=4
+   [program:tic-marketing-mail]
+   command=php /var/www/teamitcambodia_marketing/artisan queue:work mail --queue=mail --sleep=1 --timeout=90 --tries=3 --max-time=3600
+   numprocs=2
+   autostart=true
+   autorestart=true
+   user=www-data
+   redirect_stderr=true
+   stdout_logfile=/var/www/teamitcambodia_marketing/storage/logs/worker.log
+   stopwaitsecs=120
+
+   [program:tic-marketing-default]
+   command=php /var/www/teamitcambodia_marketing/artisan queue:work database --queue=default --sleep=3 --tries=3 --max-time=3600
+   numprocs=1
    autostart=true
    autorestart=true
    user=www-data
@@ -174,7 +186,7 @@ Hard bounces mark contacts as **cleaned**, complaints **unsubscribe** them. Neit
    ```
    More workers = faster sends; the global rate limit (`MARKETING_SEND_RATE_PER_HOUR` / `_PER_MINUTE`) still applies. Run `php artisan queue:restart` after each deploy.
 
-   **Shared hosting without Supervisor (cPanel):** set `MARKETING_QUEUE_VIA_SCHEDULER=true` in `.env`. The single cron line from step 4 then also starts a short-lived queue worker every minute (it works through due jobs and exits; overlapping runs are prevented). In cPanel → **Cron Jobs**, "Once Per Minute", use the full PHP path, e.g.:
+   **Shared hosting without Supervisor (cPanel):** set `MARKETING_QUEUE_VIA_SCHEDULER=true` in `.env`. The single cron line from step 4 then also starts two short-lived queue workers every minute (mail and default; each runs about 50 s, overlapping runs are prevented). **The cron must run every minute** - every 5 minutes cuts sending to a fraction. `php artisan marketing:check-production` warns when it doesn't. In cPanel → **Cron Jobs**, "Once Per Minute", use the full PHP path, e.g.:
    ```
    /usr/local/bin/php /home/USER/teamitcambodia_marketing/artisan schedule:run >> /dev/null 2>&1
    ```
